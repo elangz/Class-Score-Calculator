@@ -9,7 +9,6 @@ import type {
   Category,
   Course,
   DropPolicy,
-  LetterGradeBoundary,
   HypotheticalAssignment,
 } from '@/types/course';
 import { applyDropPolicy, getKeepCount, hasActiveDropPolicy } from '@/lib/drop-policies';
@@ -209,8 +208,12 @@ export function calculatePointsBasedCompletedWeight(categories: Category[]): num
   for (const cat of categories) {
     const graded = getGradedAssignments(cat.assignments);
     const counted = applyDropPolicy(graded, cat.dropPolicy).counted;
+    // Remaining work: ungraded assignments, plus graded ones with no score
+    // entered yet (new assignments start as graded with a blank score).
     const ungraded = cat.assignments.filter(
-      (a) => a.status === 'ungraded' && a.pointsPossible > 0
+      (a) =>
+        a.pointsPossible > 0 &&
+        (a.status === 'ungraded' || (a.status === 'graded' && a.scoreEarned === null))
     );
     const countedPossible = counted.reduce((sum, a) => sum + a.pointsPossible, 0);
     const ungradedPossible = ungraded.reduce((sum, a) => sum + a.pointsPossible, 0);
@@ -587,7 +590,6 @@ export function calculateScenarioResult(
     const grade = calculatePointsBasedGrade(modifiedCategories);
     return {
       projectedGrade: grade ?? 0,
-      projectedLetterGrade: grade !== null ? getLetterGrade(grade, course.letterGradeScale) : null,
       weightedPointsEarned: grade ?? 0,
       categoryBreakdown: modifiedCategories.map(calculateCategoryResult),
     };
@@ -607,48 +609,9 @@ export function calculateScenarioResult(
   
   return {
     projectedGrade,
-    projectedLetterGrade: getLetterGrade(projectedGrade, course.letterGradeScale),
     weightedPointsEarned: weightedEarned,
     categoryBreakdown: categoryResults,
   };
-}
-
-// ============================================================================
-// LETTER GRADE UTILITIES
-// ============================================================================
-
-/**
- * Get the letter grade for a percentage based on the grade scale.
- * Returns null if percentage is null or no matching boundary.
- */
-export function getLetterGrade(
-  percentage: number | null,
-  scale: LetterGradeBoundary[]
-): string | null {
-  if (percentage === null) {
-    return null;
-  }
-  
-  // Sort by minPercentage descending to find highest matching grade
-  const sorted = [...scale].sort((a, b) => b.minPercentage - a.minPercentage);
-  
-  for (const boundary of sorted) {
-    if (percentage >= boundary.minPercentage && percentage <= boundary.maxPercentage) {
-      return boundary.letter;
-    }
-  }
-  
-  // Handle edge cases
-  if (percentage > 100) {
-    // Return highest grade for extra credit
-    return sorted[0]?.letter ?? null;
-  }
-  if (percentage < 0) {
-    // Return lowest grade
-    return sorted[sorted.length - 1]?.letter ?? null;
-  }
-  
-  return null;
 }
 
 // ============================================================================
@@ -741,7 +704,6 @@ export function calculateCourseGrade(course: Course): CalculationResult {
       requiredAverageStatus: currentGrade === null ? 'no-data' : status,
       bestCaseGrade: calculateBestCaseGrade(currentGrade ?? 0, remainingWeight),
       worstCaseGrade: calculateWorstCaseGrade(currentGrade ?? 0),
-      letterGrade: getLetterGrade(currentGrade, course.letterGradeScale),
       categoryBreakdown,
       weightsValid: true, // Points-based doesn't use weights
       totalWeight: weightValidation.totalWeight,
@@ -769,7 +731,6 @@ export function calculateCourseGrade(course: Course): CalculationResult {
     requiredAverageStatus: currentGrade === null ? 'no-data' : status,
     bestCaseGrade: calculateBestCaseGrade(weightedPointsEarned, remainingWeight),
     worstCaseGrade: calculateWorstCaseGrade(weightedPointsEarned),
-    letterGrade: getLetterGrade(currentGrade, course.letterGradeScale),
     categoryBreakdown,
     weightsValid: weightValidation.isValid,
     totalWeight: weightValidation.totalWeight,

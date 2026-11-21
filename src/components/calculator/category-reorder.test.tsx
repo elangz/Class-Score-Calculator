@@ -4,7 +4,6 @@ import { render, screen, waitFor, act } from "@testing-library/react";
 import { CourseProvider, useCourse } from "@/hooks/use-course";
 import { CategoryEditor } from "./category-editor";
 import type { Course } from "@/types/course";
-import { DEFAULT_LETTER_GRADE_SCALE } from "@/constants/defaults";
 
 const NAMES = ["Homework", "Quizzes", "Exam"];
 
@@ -14,8 +13,7 @@ const seeded: Course = {
   gradingMode: "categoryWeighted",
   targetGrade: 90,
   allowExtraCredit: false,
-  letterGradeScale: DEFAULT_LETTER_GRADE_SCALE,
-  schemaVersion: 1,
+  schemaVersion: 2,
   createdAt: "2026-01-01T00:00:00.000Z",
   updatedAt: "2026-01-01T00:00:00.000Z",
   categories: NAMES.map((name, order) => ({

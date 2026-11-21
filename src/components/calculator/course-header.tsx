@@ -26,6 +26,11 @@ import {
 } from "lucide-react";
 import { exportCourseJSON, exportAssignmentsCSV } from "@/lib/export";
 import { importCourseFromFile, formatValidationErrors } from "@/lib/import";
+import {
+  AccountControls,
+  ImportLocalCoursesBanner,
+  SyncStatusLine,
+} from "@/components/auth/account-controls";
 
 interface CourseHeaderProps {
   theme: "light" | "dark";
@@ -160,7 +165,14 @@ export function CourseHeader({ theme, setTheme }: CourseHeaderProps) {
                 <Sun className="h-4 w-4" />
               )}
             </Button>
+
+            <AccountControls />
           </div>
+        </div>
+
+        <div className="mt-3 space-y-3">
+          <SyncStatusLine />
+          <ImportLocalCoursesBanner />
         </div>
 
         {/* Import Error */}

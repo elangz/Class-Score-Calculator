@@ -47,8 +47,6 @@ export interface CalculationResult {
   bestCaseGrade: number;
   /** Worst case grade assuming 0% on remaining work */
   worstCaseGrade: number;
-  /** Letter grade for current performance, null if no data */
-  letterGrade: string | null;
   /** Breakdown by category */
   categoryBreakdown: CategoryResult[];
   /** Whether category weights sum to exactly 100 */
@@ -76,7 +74,6 @@ export interface RequiredScoreResult {
 
 export interface ScenarioResult {
   projectedGrade: number;
-  projectedLetterGrade: string | null;
   weightedPointsEarned: number;
   categoryBreakdown: CategoryResult[];
 }

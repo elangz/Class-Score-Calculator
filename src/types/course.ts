@@ -37,14 +37,6 @@ export interface Category {
   dropPolicy?: DropPolicy;
 }
 
-export interface LetterGradeBoundary {
-  letter: string;
-  /** Inclusive lower bound */
-  minPercentage: number;
-  /** Inclusive upper bound */
-  maxPercentage: number;
-}
-
 export interface Course {
   id: string;
   name: string;
@@ -54,7 +46,6 @@ export interface Course {
   /** Target final grade (0-100) */
   targetGrade: number;
   allowExtraCredit: boolean;
-  letterGradeScale: LetterGradeBoundary[];
   categories: Category[];
   schemaVersion: number;
   createdAt: string; // ISO datetime

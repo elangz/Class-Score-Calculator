@@ -11,7 +11,6 @@ import {
 } from './calculations';
 import { importCourseJSON } from './import';
 import type { Assignment, Category, Course, DropPolicy } from '@/types/course';
-import { DEFAULT_LETTER_GRADE_SCALE } from '@/constants/defaults';
 
 let nextId = 0;
 function a(scoreEarned: number | null, pointsPossible = 10, overrides: Partial<Assignment> = {}): Assignment {
@@ -37,9 +36,8 @@ function course(categories: Category[], overrides: Partial<Course> = {}): Course
     gradingMode: 'categoryWeighted',
     targetGrade: 90,
     allowExtraCredit: false,
-    letterGradeScale: DEFAULT_LETTER_GRADE_SCALE,
     categories,
-    schemaVersion: 1,
+    schemaVersion: 2,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
     ...overrides,

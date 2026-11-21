@@ -16,6 +16,7 @@ import { Badge } from "@/components/ui/badge";
 import { Plus, Trash2, Copy } from "lucide-react";
 import type { Category, Assignment, AssignmentStatus } from "@/types/course";
 import { cn } from "@/lib/utils";
+import { defaultAssignmentName } from "@/lib/assignment-names";
 
 interface AssignmentTableProps {
   category: Category;
@@ -34,11 +35,13 @@ export function AssignmentTable({ category }: AssignmentTableProps) {
 
   const handleAddAssignment = () => {
     addAssignment(category.id, {
-      name: `Assignment ${category.assignments.length + 1}`,
+      name: defaultAssignmentName(category),
       pointsPossible: 100,
-      status: "ungraded",
+      status: "graded",
     });
   };
+
+  const addLabel = `Add ${category.name.trim() || "Assignment"}`;
 
   if (category.assignments.length === 0) {
     return (
@@ -48,7 +51,7 @@ export function AssignmentTable({ category }: AssignmentTableProps) {
         </p>
         <Button variant="outline" size="sm" onClick={handleAddAssignment}>
           <Plus className="h-4 w-4 mr-1" />
-          Add Assignment
+          {addLabel}
         </Button>
       </div>
     );
@@ -84,7 +87,7 @@ export function AssignmentTable({ category }: AssignmentTableProps) {
         className="w-full mt-2"
       >
         <Plus className="h-4 w-4 mr-1" />
-        Add Assignment
+        {addLabel}
       </Button>
     </div>
   );

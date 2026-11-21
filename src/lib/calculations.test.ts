@@ -17,7 +17,6 @@ import {
   calculateCourseGrade,
   calculateRequiredScoreForTarget,
   calculateScenarioResult,
-  getLetterGrade,
   validateCategoryWeights,
   distributeWeightsEvenly,
   normalizeWeights,
@@ -25,7 +24,6 @@ import {
   formatPercentage,
 } from './calculations';
 import type { Assignment, Category, Course } from '@/types/course';
-import { DEFAULT_LETTER_GRADE_SCALE } from '@/constants/defaults';
 
 // ============================================================================
 // TEST HELPERS
@@ -60,9 +58,8 @@ function createCourse(overrides: Partial<Course> = {}): Course {
     gradingMode: 'categoryWeighted',
     targetGrade: 80,
     allowExtraCredit: false,
-    letterGradeScale: DEFAULT_LETTER_GRADE_SCALE,
     categories: [],
-    schemaVersion: 1,
+    schemaVersion: 2,
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
     ...overrides,
@@ -684,33 +681,6 @@ describe('Precision and rounding', () => {
 });
 
 // ============================================================================
-// LETTER GRADE TESTS
-// ============================================================================
-
-describe('Letter grade assignment', () => {
-  it('assigns correct letter grades at boundaries', () => {
-    expect(getLetterGrade(90, DEFAULT_LETTER_GRADE_SCALE)).toBe('A+');
-    expect(getLetterGrade(89.99, DEFAULT_LETTER_GRADE_SCALE)).toBe('A');
-    expect(getLetterGrade(85, DEFAULT_LETTER_GRADE_SCALE)).toBe('A');
-    expect(getLetterGrade(80, DEFAULT_LETTER_GRADE_SCALE)).toBe('A-');
-    expect(getLetterGrade(50, DEFAULT_LETTER_GRADE_SCALE)).toBe('D');
-    expect(getLetterGrade(49.99, DEFAULT_LETTER_GRADE_SCALE)).toBe('F');
-  });
-
-  it('returns null for null percentage', () => {
-    expect(getLetterGrade(null, DEFAULT_LETTER_GRADE_SCALE)).toBeNull();
-  });
-
-  it('handles extra credit over 100%', () => {
-    expect(getLetterGrade(105, DEFAULT_LETTER_GRADE_SCALE)).toBe('A+');
-  });
-
-  it('handles negative percentages', () => {
-    expect(getLetterGrade(-5, DEFAULT_LETTER_GRADE_SCALE)).toBe('F');
-  });
-});
-
-// ============================================================================
 // WEIGHT UTILITIES
 // ============================================================================
 
@@ -827,7 +797,6 @@ describe('Full course calculation', () => {
     expect(result.completedWeight).toBe(45);
     expect(result.remainingWeight).toBe(55);
     expect(result.currentGrade).toBeCloseTo(84.44, 2);
-    expect(result.letterGrade).toBe('A-');
     expect(result.weightsValid).toBe(true);
     
     // Required to reach 85: (85 - 38) / 55 * 100 = 85.45%

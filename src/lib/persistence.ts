@@ -187,7 +187,7 @@ function loadLegacyCourse(): Course | null {
 /**
  * Migrate course data from older schema versions.
  */
-function migrateCourse(course: Course): Course {
+export function migrateCourse(course: Course): Course {
   let migrated = { ...course };
 
   // Migration from version 0 (or undefined) to 1
@@ -206,6 +206,12 @@ function migrateCourse(course: Course): Course {
       ...cat,
       order: cat.order ?? idx,
     }));
+  }
+
+  // Version 2 removed letter grades. `migrated` is a copy, so this doesn't
+  // change the caller's object.
+  if (migrated.schemaVersion < 2) {
+    delete (migrated as Course & { letterGradeScale?: unknown }).letterGradeScale;
   }
 
   migrated.schemaVersion = CURRENT_SCHEMA_VERSION;

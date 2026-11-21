@@ -4,7 +4,7 @@
 
 import { z } from "zod";
 import type { Course } from "@/types/course";
-import { CURRENT_SCHEMA_VERSION, DEFAULT_LETTER_GRADE_SCALE } from "@/constants/defaults";
+import { CURRENT_SCHEMA_VERSION } from "@/constants/defaults";
 import { generateId } from "@/lib/utils";
 
 // ============================================================================
@@ -44,15 +44,9 @@ const CategorySchema = z.object({
   dropPolicy: DropPolicySchema.optional(),
 });
 
-const LetterGradeBoundarySchema = z.object({
-  letter: z.string().min(1),
-  minPercentage: z.number(),
-  maxPercentage: z.number(),
-});
-
 const GradingModeSchema = z.enum(["categoryWeighted", "pointsBased"]);
 
-const CourseSchema = z.object({
+export const CourseSchema = z.object({
   id: z.string().optional(),
   name: z.string().min(1, "Course name is required"),
   code: z.string().optional(),
@@ -60,7 +54,8 @@ const CourseSchema = z.object({
   gradingMode: GradingModeSchema,
   targetGrade: z.number().min(0).max(100),
   allowExtraCredit: z.boolean(),
-  letterGradeScale: z.array(LetterGradeBoundarySchema).optional(),
+  // Older exports include a letterGradeScale. z.object drops unknown keys,
+  // so those files still import, without it.
   categories: z.array(CategorySchema),
   schemaVersion: z.number().optional(),
   createdAt: z.string().optional(),
@@ -118,6 +113,36 @@ export async function importCourseFromFile(file: File): Promise<ImportResult> {
   }
 }
 
+// ============================================================================
+// SAVED COURSES (account sync)
+// ============================================================================
+
+/** Course ids the app generates: UUIDs or similar url-safe strings. */
+export const COURSE_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+
+const SavedCourseSchema = CourseSchema.extend({
+  id: z.string().regex(COURSE_ID_PATTERN, "Invalid course id"),
+  updatedAt: z.string().refine((value) => !Number.isNaN(Date.parse(value)), "Invalid updatedAt"),
+});
+
+/**
+ * Validate a course sent to the server for saving. Unlike an import, it keeps
+ * the course's own id and updatedAt, which last-write-wins sync relies on.
+ */
+export function parseSavedCourse(
+  data: unknown
+): { success: true; course: Course } | { success: false; error: string } {
+  const result = SavedCourseSchema.safeParse(data);
+  if (!result.success) {
+    return { success: false, error: formatValidationErrors(result.error).join("; ") };
+  }
+  const course = normalizeCourse(result.data);
+  return {
+    success: true,
+    course: { ...course, id: result.data.id, updatedAt: new Date(result.data.updatedAt).toISOString() },
+  };
+}
+
 /**
  * Normalize imported course data to ensure all fields are present.
  */
@@ -132,7 +157,6 @@ function normalizeCourse(data: z.infer<typeof CourseSchema>): Course {
     gradingMode: data.gradingMode,
     targetGrade: data.targetGrade,
     allowExtraCredit: data.allowExtraCredit,
-    letterGradeScale: data.letterGradeScale || [...DEFAULT_LETTER_GRADE_SCALE],
     categories: data.categories.map((cat, idx) => ({
       id: cat.id || generateId(),
       name: cat.name,

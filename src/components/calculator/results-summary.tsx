@@ -21,7 +21,6 @@ export function ResultsSummary() {
 
   const {
     currentGrade,
-    letterGrade,
     weightedPointsEarned,
     completedWeight,
     remainingWeight,
@@ -113,11 +112,6 @@ export function ResultsSummary() {
               {currentGrade !== null ? currentGrade.toFixed(2) : "—"}
             </span>
             <span className="text-2xl text-muted-foreground">%</span>
-            {letterGrade && (
-              <Badge variant="secondary" className="text-lg px-3 py-1">
-                {letterGrade}
-              </Badge>
-            )}
           </div>
           <p className="text-sm text-muted-foreground mt-2">
             Based on {completedWeight.toFixed(1)}% of coursework completed
@@ -215,7 +209,7 @@ export function ResultsSummary() {
       <div className="sr-only" aria-live="polite">
         {currentGrade !== null && (
           <p>
-            Your current grade is {currentGrade.toFixed(2)} percent, which is a {letterGrade || "letter grade not available"}.
+            Your current grade is {currentGrade.toFixed(2)} percent.
             You have completed {completedWeight.toFixed(1)} percent of the course.
             {requiredAverage !== null && requiredAverageStatus !== "secured" && (
               ` You need an average of ${requiredAverage.toFixed(2)} percent on remaining work to reach your target of ${course.targetGrade} percent.`

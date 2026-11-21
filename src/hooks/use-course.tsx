@@ -1,20 +1,23 @@
 "use client";
 
 import * as React from "react";
-import type { Course, Category, Assignment, GradingMode, LetterGradeBoundary } from "@/types/course";
+import type { Course, Category, Assignment, GradingMode } from "@/types/course";
 import type { CalculationResult } from "@/types/calculations";
 import { calculateCourseGrade } from "@/lib/calculations";
 import { createDefaultCourse, SAMPLE_CATEGORIES } from "@/constants/defaults";
 import { generateId } from "@/lib/utils";
-import { 
-  loadCourse, 
-  saveCourse, 
-  deleteCourse as deleteCourseFromStorage,
-  getCourseList,
-  getActiveCourseId,
-  setActiveCourseId,
-  type CourseIndex,
-} from "@/lib/persistence";
+import { defaultAssignmentName } from "@/lib/assignment-names";
+import type { CourseIndex } from "@/lib/persistence";
+import {
+  createRemoteStore,
+  fetchAccount,
+  localStore,
+  signOutAndReload,
+  type Account,
+  type CourseStore,
+  type RemoteCourseStore,
+  type SyncStatus,
+} from "@/lib/course-store";
 
 // ============================================================================
 // ACTIONS
@@ -34,8 +37,7 @@ type CourseAction =
   | { type: "DISTRIBUTE_WEIGHTS_EVENLY" }
   | { type: "NORMALIZE_WEIGHTS" }
   | { type: "LOAD_SAMPLE_CATEGORIES" }
-  | { type: "RESET_COURSE" }
-  | { type: "UPDATE_LETTER_GRADE_SCALE"; scale: LetterGradeBoundary[] };
+  | { type: "RESET_COURSE" };
 
 // ============================================================================
 // REDUCER
@@ -100,12 +102,15 @@ function courseReducer(state: Course, action: CourseAction): Course {
     }
 
     case "ADD_ASSIGNMENT": {
+      const category = state.categories.find((c) => c.id === action.categoryId);
       const newAssignment: Assignment = {
         id: generateId(),
-        name: action.assignment?.name || `Assignment ${state.categories.find(c => c.id === action.categoryId)?.assignments.length ?? 0 + 1}`,
+        name:
+          action.assignment?.name ||
+          (category ? defaultAssignmentName(category) : "Assignment"),
         scoreEarned: action.assignment?.scoreEarned ?? null,
         pointsPossible: action.assignment?.pointsPossible ?? 100,
-        status: action.assignment?.status ?? "ungraded",
+        status: action.assignment?.status ?? "graded",
         ...action.assignment,
       };
       return {
@@ -225,9 +230,6 @@ function courseReducer(state: Course, action: CourseAction): Course {
         updatedAt: now,
       };
 
-    case "UPDATE_LETTER_GRADE_SCALE":
-      return { ...state, letterGradeScale: action.scale, updatedAt: now };
-
     default:
       return state;
   }
@@ -237,12 +239,29 @@ function courseReducer(state: Course, action: CourseAction): Course {
 // CONTEXT
 // ============================================================================
 
+export interface ImportResultSummary {
+  imported: number;
+  failed: number;
+}
+
 interface CourseContextValue {
   course: Course;
   courseList: CourseIndex[];
   dispatch: React.Dispatch<CourseAction>;
   calculations: CalculationResult;
   isHydrated: boolean;
+  // Accounts
+  /** The signed-in account, or null when signed out. */
+  account: Account | null;
+  /** "remote" when courses are saved to the account. */
+  storageKind: "local" | "remote";
+  syncStatus: SyncStatus;
+  syncError: string | null;
+  /** Courses in this browser that can be copied into the account. */
+  pendingImport: CourseIndex[];
+  importLocalCourses: () => Promise<ImportResultSummary>;
+  dismissImport: () => void;
+  signOut: () => Promise<void>;
   // Course management
   createCourse: (name: string, code?: string) => void;
   switchCourse: (id: string) => void;
@@ -271,6 +290,49 @@ interface CourseContextValue {
 const CourseContext = React.createContext<CourseContextValue | null>(null);
 
 // ============================================================================
+// HELPERS
+// ============================================================================
+
+function newDefaultCourse(name = "New Course"): Course {
+  const course = createDefaultCourse(generateId(), new Date().toISOString());
+  course.name = name;
+  return course;
+}
+
+/** The blank course the app makes on first visit. Not worth offering to import. */
+function isUntouchedDefault(course: Course): boolean {
+  return course.name === "New Course" && course.categories.length === 0;
+}
+
+function importDismissedKey(accountId: number): string {
+  return `class-score-calculator-import-dismissed-${accountId}`;
+}
+
+function wasImportDismissed(accountId: number): boolean {
+  try {
+    return localStorage.getItem(importDismissedKey(accountId)) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function markImportDismissed(accountId: number): void {
+  try {
+    localStorage.setItem(importDismissedKey(accountId), "1");
+  } catch {
+    // Not critical: the prompt shows again next time.
+  }
+}
+
+/** Local courses worth offering to copy into the account. */
+function importableLocalCourses(): CourseIndex[] {
+  return localStore.list().filter((entry) => {
+    const local = localStore.load(entry.id);
+    return local !== null && !isUntouchedDefault(local);
+  });
+}
+
+// ============================================================================
 // PROVIDER
 // ============================================================================
 
@@ -281,111 +343,197 @@ export function CourseProvider({ children }: { children: React.ReactNode }) {
     null,
     () => createDefaultCourse("temp-id")
   );
-  // Lazy initialize course list from localStorage (empty array for SSR)
-  const [courseList, setCourseList] = React.useState<CourseIndex[]>(() => {
-    if (typeof window === "undefined") return [];
-    return getCourseList();
-  });
+  const [courseList, setCourseList] = React.useState<CourseIndex[]>([]);
   const [isHydrated, setIsHydrated] = React.useState(false);
+  const [account, setAccount] = React.useState<Account | null>(null);
+  const [storageKind, setStorageKind] = React.useState<"local" | "remote">("local");
+  const [syncStatus, setSyncStatus] = React.useState<SyncStatus>("local");
+  const [syncError, setSyncError] = React.useState<string | null>(null);
+  const [pendingImport, setPendingImport] = React.useState<CourseIndex[]>([]);
 
-  // Load active course from localStorage on mount
+  const storeRef = React.useRef<CourseStore>(localStore);
+  /** The latest edit that the 500 ms debounce hasn't saved yet. */
+  const pendingSaveRef = React.useRef<Course | null>(null);
+
+  // Pick a store (account or browser) and open a course.
   React.useEffect(() => {
-    const list = getCourseList();
-    // Only update if different (avoid unnecessary setState)
-    if (JSON.stringify(list) !== JSON.stringify(courseList)) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setCourseList(list);
-    }
+    let cancelled = false;
 
-    const activeId = getActiveCourseId();
-    let courseToLoad: Course | null = null;
+    (async () => {
+      const signedIn = await fetchAccount();
+      let store: CourseStore = localStore;
+      let loadError: string | null = null;
 
-    if (activeId) {
-      courseToLoad = loadCourse(activeId);
-    }
-
-    // If no active course but we have courses, load the first one
-    if (!courseToLoad && list.length > 0) {
-      courseToLoad = loadCourse(list[0].id);
-      if (courseToLoad) {
-        setActiveCourseId(courseToLoad.id);
+      if (signedIn) {
+        try {
+          store = await createRemoteStore((status, message) => {
+            if (cancelled) return;
+            setSyncStatus(status);
+            setSyncError(message);
+          });
+        } catch {
+          loadError =
+            "Couldn't load your account's courses, so this browser's courses are shown. Changes are saved to this browser only. Reload to try again.";
+        }
       }
-    }
+      if (cancelled) return;
 
-    if (courseToLoad) {
-      dispatch({ type: "SET_COURSE", course: courseToLoad });
-    } else {
-      // Create a new default course
-      const newCourse = createDefaultCourse(generateId(), new Date().toISOString());
-      newCourse.name = "New Course";
-      dispatch({ type: "SET_COURSE", course: newCourse });
-      saveCourse(newCourse);
-      setActiveCourseId(newCourse.id);
-      setCourseList([{ id: newCourse.id, name: newCourse.name, updatedAt: newCourse.updatedAt }]);
-    }
+      storeRef.current = store;
+      setAccount(signedIn);
+      setStorageKind(store.kind);
+      setSyncStatus(loadError ? "error" : store.kind === "remote" ? "saved" : "local");
+      setSyncError(loadError);
 
-    setIsHydrated(true);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+      const list = store.list();
+      const activeId = store.getActiveId();
+      let toOpen = activeId ? store.load(activeId) : null;
+      if (!toOpen && list.length > 0) {
+        toOpen = store.load(list[0].id);
+        if (toOpen) store.setActiveId(toOpen.id);
+      }
+      if (!toOpen) {
+        toOpen = newDefaultCourse();
+        await store.save(toOpen);
+        if (cancelled) return;
+        store.setActiveId(toOpen.id);
+      }
+
+      dispatch({ type: "SET_COURSE", course: toOpen });
+      setCourseList(store.list());
+
+      if (signedIn && store.kind === "remote" && !wasImportDismissed(signedIn.id)) {
+        setPendingImport(importableLocalCourses());
+      }
+      setIsHydrated(true);
+    })();
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  // Save to localStorage on changes (debounced)
+  const refreshList = React.useCallback(() => {
+    setCourseList(storeRef.current.list());
+  }, []);
+
+  /** Save the pending edit now, e.g. before switching course or leaving. */
+  const flushPending = React.useCallback(
+    async (options?: { keepalive?: boolean }) => {
+      const pending = pendingSaveRef.current;
+      if (!pending) return;
+      pendingSaveRef.current = null;
+      await storeRef.current.save(pending, options);
+      refreshList();
+    },
+    [refreshList]
+  );
+
+  // Save changes after 500 ms without edits.
   React.useEffect(() => {
     if (!isHydrated) return;
+    pendingSaveRef.current = course;
     const timeoutId = setTimeout(() => {
-      saveCourse(course);
-      // Update course list
-      setCourseList(getCourseList());
+      void flushPending();
     }, 500);
     return () => clearTimeout(timeoutId);
-  }, [course, isHydrated]);
+  }, [course, isHydrated, flushPending]);
+
+  // Don't lose the last edit if the tab closes inside the 500 ms window.
+  React.useEffect(() => {
+    const onPageHide = () => {
+      void flushPending({ keepalive: true });
+    };
+    window.addEventListener("pagehide", onPageHide);
+    return () => window.removeEventListener("pagehide", onPageHide);
+  }, [flushPending]);
 
   // Calculate grades
   const calculations = React.useMemo(() => calculateCourseGrade(course), [course]);
 
   // Course management functions
-  const createCourse = React.useCallback((name: string, code?: string) => {
-    const newCourse = createDefaultCourse(generateId(), new Date().toISOString());
-    newCourse.name = name;
-    if (code) newCourse.code = code;
-    
-    saveCourse(newCourse);
-    setActiveCourseId(newCourse.id);
-    dispatch({ type: "SET_COURSE", course: newCourse });
-    setCourseList(getCourseList());
-  }, []);
+  const createCourse = React.useCallback(
+    (name: string, code?: string) => {
+      void flushPending();
+      const newCourse = newDefaultCourse(name);
+      if (code) newCourse.code = code;
+      const store = storeRef.current;
+      void store.save(newCourse);
+      store.setActiveId(newCourse.id);
+      dispatch({ type: "SET_COURSE", course: newCourse });
+      refreshList();
+    },
+    [flushPending, refreshList]
+  );
 
-  const switchCourse = React.useCallback((id: string) => {
-    const courseToLoad = loadCourse(id);
-    if (courseToLoad) {
-      setActiveCourseId(id);
-      dispatch({ type: "SET_COURSE", course: courseToLoad });
-    }
-  }, []);
-
-  const deleteCourseHandler = React.useCallback((id: string) => {
-    deleteCourseFromStorage(id);
-    const newList = getCourseList();
-    setCourseList(newList);
-
-    // If we deleted the active course, switch to another or create new
-    if (course.id === id) {
-      if (newList.length > 0) {
-        const nextCourse = loadCourse(newList[0].id);
-        if (nextCourse) {
-          setActiveCourseId(nextCourse.id);
-          dispatch({ type: "SET_COURSE", course: nextCourse });
-        }
-      } else {
-        // Create a new course
-        const newCourse = createDefaultCourse(generateId(), new Date().toISOString());
-        newCourse.name = "New Course";
-        saveCourse(newCourse);
-        setActiveCourseId(newCourse.id);
-        dispatch({ type: "SET_COURSE", course: newCourse });
-        setCourseList(getCourseList());
+  const switchCourse = React.useCallback(
+    (id: string) => {
+      void flushPending();
+      const store = storeRef.current;
+      const courseToLoad = store.load(id);
+      if (courseToLoad) {
+        store.setActiveId(id);
+        dispatch({ type: "SET_COURSE", course: courseToLoad });
       }
-    }
-  }, [course.id]);
+    },
+    [flushPending]
+  );
+
+  const deleteCourseHandler = React.useCallback(
+    (id: string) => {
+      if (pendingSaveRef.current?.id === id) pendingSaveRef.current = null;
+      void flushPending();
+      const store = storeRef.current;
+      void store.remove(id);
+      const newList = store.list();
+      setCourseList(newList);
+
+      // If we deleted the active course, switch to another or create new
+      if (course.id === id) {
+        const nextCourse = newList.length > 0 ? store.load(newList[0].id) : null;
+        if (nextCourse) {
+          store.setActiveId(nextCourse.id);
+          dispatch({ type: "SET_COURSE", course: nextCourse });
+        } else {
+          const newCourse = newDefaultCourse();
+          void store.save(newCourse);
+          store.setActiveId(newCourse.id);
+          dispatch({ type: "SET_COURSE", course: newCourse });
+          refreshList();
+        }
+      }
+    },
+    [course.id, flushPending, refreshList]
+  );
+
+  const importLocalCourses = React.useCallback(async (): Promise<ImportResultSummary> => {
+    const store = storeRef.current;
+    if (store.kind !== "remote" || !account) return { imported: 0, failed: 0 };
+
+    const local = pendingImport
+      .map((entry) => localStore.load(entry.id))
+      .filter((c): c is Course => c !== null);
+    const result = await (store as RemoteCourseStore).importCourses(local);
+
+    // Moved, not copied: the browser may be a shared computer.
+    for (const id of result.importedOriginalIds) localStore.remove(id);
+    refreshList();
+
+    const remaining = importableLocalCourses();
+    setPendingImport(remaining);
+    if (remaining.length === 0) markImportDismissed(account.id);
+    return { imported: result.imported.length, failed: result.failed };
+  }, [account, pendingImport, refreshList]);
+
+  const dismissImport = React.useCallback(() => {
+    if (account) markImportDismissed(account.id);
+    setPendingImport([]);
+  }, [account]);
+
+  const signOut = React.useCallback(async () => {
+    // Finish saving before the session ends, or the save would be refused.
+    await flushPending();
+    await signOutAndReload();
+  }, [flushPending]);
 
   // Convenience methods
   const value: CourseContextValue = React.useMemo(
@@ -395,6 +543,14 @@ export function CourseProvider({ children }: { children: React.ReactNode }) {
       dispatch,
       calculations,
       isHydrated,
+      account,
+      storageKind,
+      syncStatus,
+      syncError,
+      pendingImport,
+      importLocalCourses,
+      dismissImport,
+      signOut,
       createCourse,
       switchCourse,
       deleteCourse: deleteCourseHandler,
@@ -423,7 +579,23 @@ export function CourseProvider({ children }: { children: React.ReactNode }) {
       setAllowExtraCredit: (allow) =>
         dispatch({ type: "UPDATE_COURSE", updates: { allowExtraCredit: allow } }),
     }),
-    [course, courseList, calculations, isHydrated, createCourse, switchCourse, deleteCourseHandler]
+    [
+      course,
+      courseList,
+      calculations,
+      isHydrated,
+      account,
+      storageKind,
+      syncStatus,
+      syncError,
+      pendingImport,
+      importLocalCourses,
+      dismissImport,
+      signOut,
+      createCourse,
+      switchCourse,
+      deleteCourseHandler,
+    ]
   );
 
   return <CourseContext.Provider value={value}>{children}</CourseContext.Provider>;
