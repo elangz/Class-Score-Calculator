@@ -9,6 +9,7 @@
 import type { Course } from "@/types/course";
 import {
   deleteCourse,
+  ensureCourseName,
   getActiveCourseId,
   getCourseList,
   loadCourse,
@@ -102,7 +103,7 @@ export async function fetchAccount(): Promise<Account | null> {
 const ACTIVE_REMOTE_KEY = "class-score-calculator-active-account-course";
 
 function toIndex(course: Course): CourseIndex {
-  return { id: course.id, name: course.name, code: course.code, updatedAt: course.updatedAt };
+  return { id: course.id, name: course.name, updatedAt: course.updatedAt };
 }
 
 /**
@@ -123,7 +124,8 @@ export async function createRemoteStore(
   // Courses saved before version 2 still carry a letter grade scale.
   const cache = new Map<string, Course>(
     body.courses.map((stored) => {
-      const course = stored.schemaVersion === CURRENT_SCHEMA_VERSION ? stored : migrateCourse(stored);
+      const migrated = stored.schemaVersion === CURRENT_SCHEMA_VERSION ? stored : migrateCourse(stored);
+      const course = ensureCourseName(migrated);
       return [course.id, course];
     })
   );

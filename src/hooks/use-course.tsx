@@ -4,7 +4,7 @@ import * as React from "react";
 import type { Course, Category, Assignment, GradingMode } from "@/types/course";
 import type { CalculationResult } from "@/types/calculations";
 import { calculateCourseGrade } from "@/lib/calculations";
-import { createDefaultCourse, SAMPLE_CATEGORIES } from "@/constants/defaults";
+import { createDefaultCourse } from "@/constants/defaults";
 import { generateId } from "@/lib/utils";
 import { defaultAssignmentName } from "@/lib/assignment-names";
 import type { CourseIndex } from "@/lib/persistence";
@@ -36,7 +36,6 @@ type CourseAction =
   | { type: "DUPLICATE_ASSIGNMENT"; categoryId: string; assignmentId: string }
   | { type: "DISTRIBUTE_WEIGHTS_EVENLY" }
   | { type: "NORMALIZE_WEIGHTS" }
-  | { type: "LOAD_SAMPLE_CATEGORIES" }
   | { type: "RESET_COURSE" };
 
 // ============================================================================
@@ -195,34 +194,6 @@ function courseReducer(state: Course, action: CourseAction): Course {
       };
     }
 
-    case "LOAD_SAMPLE_CATEGORIES": {
-      const categories: Category[] = SAMPLE_CATEGORIES.map((cat, idx) => ({
-        ...cat,
-        id: generateId(),
-        order: idx,
-        assignments: [] as Assignment[],
-      }));
-      // Add some sample assignments
-      if (categories[0]) {
-        categories[0].assignments = [
-          { id: generateId(), name: "Homework 1", scoreEarned: 85, pointsPossible: 100, status: "graded" as const },
-          { id: generateId(), name: "Homework 2", scoreEarned: 92, pointsPossible: 100, status: "graded" as const },
-          { id: generateId(), name: "Homework 3", scoreEarned: null, pointsPossible: 100, status: "ungraded" as const },
-        ];
-      }
-      if (categories[1]) {
-        categories[1].assignments = [
-          { id: generateId(), name: "Quiz 1", scoreEarned: 18, pointsPossible: 20, status: "graded" as const },
-          { id: generateId(), name: "Quiz 2", scoreEarned: 16, pointsPossible: 20, status: "graded" as const },
-        ];
-      }
-      return {
-        ...state,
-        categories,
-        updatedAt: now,
-      };
-    }
-
     case "RESET_COURSE":
       return {
         ...state,
@@ -263,7 +234,7 @@ interface CourseContextValue {
   dismissImport: () => void;
   signOut: () => Promise<void>;
   // Course management
-  createCourse: (name: string, code?: string) => void;
+  createCourse: (name: string) => void;
   switchCourse: (id: string) => void;
   deleteCourse: (id: string) => void;
   // Convenience methods
@@ -280,7 +251,6 @@ interface CourseContextValue {
   duplicateAssignment: (categoryId: string, assignmentId: string) => void;
   distributeWeightsEvenly: () => void;
   normalizeWeights: () => void;
-  loadSampleCategories: () => void;
   resetCourse: () => void;
   setGradingMode: (mode: GradingMode) => void;
   setTargetGrade: (target: number) => void;
@@ -295,7 +265,7 @@ const CourseContext = React.createContext<CourseContextValue | null>(null);
 
 function newDefaultCourse(name = "New Course"): Course {
   const course = createDefaultCourse(generateId(), new Date().toISOString());
-  course.name = name;
+  course.name = name.trim() || "New Course";
   return course;
 }
 
@@ -452,10 +422,9 @@ export function CourseProvider({ children }: { children: React.ReactNode }) {
 
   // Course management functions
   const createCourse = React.useCallback(
-    (name: string, code?: string) => {
+    (name: string) => {
       void flushPending();
       const newCourse = newDefaultCourse(name);
-      if (code) newCourse.code = code;
       const store = storeRef.current;
       void store.save(newCourse);
       store.setActiveId(newCourse.id);
@@ -571,7 +540,6 @@ export function CourseProvider({ children }: { children: React.ReactNode }) {
         dispatch({ type: "DUPLICATE_ASSIGNMENT", categoryId, assignmentId }),
       distributeWeightsEvenly: () => dispatch({ type: "DISTRIBUTE_WEIGHTS_EVENLY" }),
       normalizeWeights: () => dispatch({ type: "NORMALIZE_WEIGHTS" }),
-      loadSampleCategories: () => dispatch({ type: "LOAD_SAMPLE_CATEGORIES" }),
       resetCourse: () => dispatch({ type: "RESET_COURSE" }),
       setGradingMode: (mode) => dispatch({ type: "UPDATE_COURSE", updates: { gradingMode: mode } }),
       setTargetGrade: (target) =>

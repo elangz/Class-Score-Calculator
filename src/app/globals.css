@@ -112,6 +112,17 @@ body {
   animation: accordion-up 0.2s ease-out;
 }
 
+.course-settings-overlay {
+  transition: opacity 200ms ease, background-color 200ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .course-settings-overlay,
+  .course-settings-panel {
+    transition-duration: 1ms;
+  }
+}
+
 /* Focus visible styles */
 :focus-visible {
   outline: 2px solid hsl(var(--ring));

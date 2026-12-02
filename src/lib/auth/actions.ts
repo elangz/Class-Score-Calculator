@@ -37,6 +37,12 @@ function field(formData: FormData, name: string): string {
   return typeof value === "string" ? value : "";
 }
 
+function logAuthActionFailure(action: "sign-up" | "sign-in", error: unknown): void {
+  // Keep credentials, email addresses, and SDK request details out of logs.
+  const message = error instanceof Error ? error.message : "Unknown server error";
+  console.error(`[auth] ${action} failed: ${message}`);
+}
+
 /** Only follow `next` if it's a path on this site, never another domain. */
 function safeNext(value: string): string {
   return value.startsWith("/") && !value.startsWith("//") && !value.startsWith("/\\") ? value : "/";
@@ -47,23 +53,36 @@ export async function signUpAction(_prev: FormState, formData: FormData): Promis
   if (password !== field(formData, "confirmPassword")) {
     return { error: "The passwords don't match." };
   }
-  const result = await signUp(getAuthDeps(), field(formData, "email"), password);
-  if (!result.ok) return { error: result.error };
-  await setSessionCookie(result.value);
-  redirect("/?signedIn=1");
+  try {
+    const result = await signUp(getAuthDeps(), field(formData, "email"), password);
+    if (!result.ok) return { error: result.error };
+    await setSessionCookie(result.value);
+    redirect("/?signedIn=1");
+  } catch (error) {
+    // Next's redirect is represented by a thrown internal signal; let it pass.
+    if (error && typeof error === "object" && "digest" in error) throw error;
+    logAuthActionFailure("sign-up", error);
+    return { error: "Sign-up is temporarily unavailable. Check the site's storage configuration and try again." };
+  }
 }
 
 export async function logInAction(_prev: FormState, formData: FormData): Promise<FormState> {
-  const result = await logIn(
-    getAuthDeps(),
-    field(formData, "email"),
-    field(formData, "password"),
-    await getClientIp()
-  );
-  if (!result.ok) return { error: result.error };
-  await setSessionCookie(result.value);
-  const next = safeNext(field(formData, "next"));
-  redirect(next === "/" ? "/?signedIn=1" : next);
+  try {
+    const result = await logIn(
+      getAuthDeps(),
+      field(formData, "email"),
+      field(formData, "password"),
+      await getClientIp()
+    );
+    if (!result.ok) return { error: result.error };
+    await setSessionCookie(result.value);
+    const next = safeNext(field(formData, "next"));
+    redirect(next === "/" ? "/?signedIn=1" : next);
+  } catch (error) {
+    if (error && typeof error === "object" && "digest" in error) throw error;
+    logAuthActionFailure("sign-in", error);
+    return { error: "Sign-in is temporarily unavailable. Check the site's storage configuration and try again." };
+  }
 }
 
 export async function logOutAction(): Promise<void> {

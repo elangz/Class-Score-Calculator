@@ -49,7 +49,6 @@ const GradingModeSchema = z.enum(["categoryWeighted", "pointsBased"]);
 export const CourseSchema = z.object({
   id: z.string().optional(),
   name: z.string().min(1, "Course name is required"),
-  code: z.string().optional(),
   instructor: z.string().optional(),
   gradingMode: GradingModeSchema,
   targetGrade: z.number().min(0).max(100),
@@ -152,7 +151,6 @@ function normalizeCourse(data: z.infer<typeof CourseSchema>): Course {
   return {
     id: data.id || generateId(),
     name: data.name,
-    code: data.code,
     instructor: data.instructor,
     gradingMode: data.gradingMode,
     targetGrade: data.targetGrade,

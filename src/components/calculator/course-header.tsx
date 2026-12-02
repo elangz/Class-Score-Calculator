@@ -22,7 +22,6 @@ import {
   Moon,
   FileJson,
   FileSpreadsheet,
-  BookOpen,
 } from "lucide-react";
 import { exportCourseJSON, exportAssignmentsCSV } from "@/lib/export";
 import { importCourseFromFile, formatValidationErrors } from "@/lib/import";
@@ -38,7 +37,7 @@ interface CourseHeaderProps {
 }
 
 export function CourseHeader({ theme, setTheme }: CourseHeaderProps) {
-  const { course, setCourse, loadSampleCategories, resetCourse } = useCourse();
+  const { course, setCourse, resetCourse } = useCourse();
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const [importError, setImportError] = React.useState<string | null>(null);
 
@@ -92,12 +91,6 @@ export function CourseHeader({ theme, setTheme }: CourseHeaderProps) {
 
           {/* Actions */}
           <div className="flex flex-wrap items-center gap-2">
-            {/* Sample Categories */}
-            <Button variant="outline" size="sm" onClick={loadSampleCategories}>
-              <BookOpen className="h-4 w-4 mr-1" />
-              <span className="hidden sm:inline">Sample Categories</span>
-            </Button>
-
             {/* Import */}
             <Button variant="outline" size="sm" onClick={handleImportClick}>
               <Upload className="h-4 w-4 mr-1" />

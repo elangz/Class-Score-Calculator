@@ -45,10 +45,9 @@ A polished, responsive web application that calculates a student's current weigh
 ### Installation
 
 ```bash
-npm install --legacy-peer-deps
+npm install
 ```
 
-`--legacy-peer-deps` is needed because vitest 5.1 asks for `@types/node` 22 or newer, and this project uses `^20`.
 
 ### Development
 
@@ -223,7 +222,7 @@ Each record is a JSON object in the Filebase bucket:
 
 3. **Create the Vercel project.** Install the CLI with `npm i -g vercel`, then in the project folder run `vercel` and follow the prompts. Vercel detects Next.js; keep the default build settings.
 
-4. **Set the install command** to `npm ci --legacy-peer-deps` (Project Settings > Build and Deployment > Install Command), because of the `@types/node` conflict above.
+4. **Install command:** use Vercel’s default `npm install` (or `npm ci` if configured). The Node type version satisfies Vitest’s peer dependency.
 
 5. **Add the environment variables** from the table above under Project Settings > Environment Variables, for Production. Leave `NEXT_BASE_PATH` unset.
 

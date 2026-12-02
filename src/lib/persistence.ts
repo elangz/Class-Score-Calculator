@@ -12,8 +12,13 @@ export const ACTIVE_COURSE_KEY = "class-score-calculator-active";
 export interface CourseIndex {
   id: string;
   name: string;
-  code?: string;
   updatedAt: string;
+}
+
+export function ensureCourseName(course: Course): Course {
+  return typeof course.name === "string" && course.name.trim()
+    ? course
+    : { ...course, name: "New Course" };
 }
 
 /**
@@ -31,13 +36,17 @@ export function getCourseList(): CourseIndex[] {
         return [{ 
           id: legacyCourse.id, 
           name: legacyCourse.name, 
-          code: legacyCourse.code,
           updatedAt: legacyCourse.updatedAt 
         }];
       }
       return [];
     }
-    return JSON.parse(data) as CourseIndex[];
+    const entries = JSON.parse(data) as Array<CourseIndex & { code?: string }>;
+    return entries.map(({ id, name, updatedAt }) => ({
+      id,
+      name: typeof name === "string" && name.trim() ? name : "New Course",
+      updatedAt,
+    }));
   } catch (error) {
     console.error("Failed to load course list:", error);
     return [];
@@ -84,7 +93,9 @@ export function saveCourse(course: Course): void {
   try {
     // Save the course data
     const courseKey = `${COURSES_KEY}-${course.id}`;
-    localStorage.setItem(courseKey, JSON.stringify(course));
+    const storedCourse = { ...course } as Course & { code?: string };
+    delete storedCourse.code;
+    localStorage.setItem(courseKey, JSON.stringify(storedCourse));
 
     // Update the course list index
     const list = getCourseList();
@@ -92,7 +103,6 @@ export function saveCourse(course: Course): void {
     const indexEntry: CourseIndex = {
       id: course.id,
       name: course.name,
-      code: course.code,
       updatedAt: course.updatedAt,
     };
 
@@ -121,7 +131,9 @@ export function loadCourse(id?: string): Course | null {
     const data = localStorage.getItem(courseKey);
     if (!data) return null;
 
-    const course = JSON.parse(data) as Course;
+    const course = JSON.parse(data) as Course & { code?: string };
+    delete course.code;
+    course.name = typeof course.name === "string" && course.name.trim() ? course.name : "New Course";
 
     // Basic validation
     if (!course.id || !course.categories) {
@@ -171,7 +183,9 @@ function loadLegacyCourse(): Course | null {
     const data = localStorage.getItem(STORAGE_KEY);
     if (!data) return null;
 
-    const course = JSON.parse(data) as Course;
+    const course = JSON.parse(data) as Course & { code?: string };
+    delete course.code;
+    course.name = typeof course.name === "string" && course.name.trim() ? course.name : "New Course";
     if (!course.id || !course.categories) return null;
 
     if (course.schemaVersion !== CURRENT_SCHEMA_VERSION) {

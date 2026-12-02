@@ -3,7 +3,6 @@
 import * as React from "react";
 import { Providers } from "./providers";
 import { CourseHeader } from "@/components/calculator/course-header";
-import { CourseSetupCard } from "@/components/calculator/course-setup-card";
 import { CategoryEditor } from "@/components/calculator/category-editor";
 import { ResultsSummary } from "@/components/calculator/results-summary";
 import { ProgressDonut, CategoryBarChart } from "@/components/charts/grade-charts";
@@ -48,7 +47,6 @@ function Calculator() {
           {/* Left Column - Settings and Categories */}
           <div className="lg:col-span-2 space-y-6">
             <CourseSelector />
-            <CourseSetupCard />
             <CategoryEditor />
           </div>
 

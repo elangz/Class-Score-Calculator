@@ -40,7 +40,6 @@ export interface Category {
 export interface Course {
   id: string;
   name: string;
-  code?: string;
   instructor?: string;
   gradingMode: GradingMode;
   /** Target final grade (0-100) */

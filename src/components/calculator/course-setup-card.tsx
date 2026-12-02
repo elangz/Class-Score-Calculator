@@ -38,17 +38,6 @@ export function CourseSetupCard() {
           />
         </div>
 
-        {/* Course Code (optional) */}
-        <div className="space-y-2">
-          <Label htmlFor="course-code">Course Code (optional)</Label>
-          <Input
-            id="course-code"
-            value={course.code || ""}
-            onChange={(e) => updateCourse({ code: e.target.value || undefined })}
-            placeholder="e.g., CS 101"
-          />
-        </div>
-
         {/* Grading Mode */}
         <div className="space-y-2">
           <Label htmlFor="grading-mode">Grading Mode</Label>
