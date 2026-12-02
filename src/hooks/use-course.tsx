@@ -304,11 +304,11 @@ function isUntouchedDefault(course: Course): boolean {
   return course.name === "New Course" && course.categories.length === 0;
 }
 
-function importDismissedKey(accountId: number): string {
+function importDismissedKey(accountId: string): string {
   return `class-score-calculator-import-dismissed-${accountId}`;
 }
 
-function wasImportDismissed(accountId: number): boolean {
+function wasImportDismissed(accountId: string): boolean {
   try {
     return localStorage.getItem(importDismissedKey(accountId)) === "1";
   } catch {
@@ -316,7 +316,7 @@ function wasImportDismissed(accountId: number): boolean {
   }
 }
 
-function markImportDismissed(accountId: number): void {
+function markImportDismissed(accountId: string): void {
   try {
     localStorage.setItem(importDismissedKey(accountId), "1");
   } catch {

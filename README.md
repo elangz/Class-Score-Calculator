@@ -23,7 +23,7 @@ A polished, responsive web application that calculates a student's current weigh
   - JSON import/export
   - CSV export for assignments
   - Saved in the browser when signed out
-  - Optional account: courses saved to MySQL and available on any device
+  - Optional account: courses saved to Filebase and available on any device
 
 - **Accounts**: email and password sign-in, password change, password reset by email, and an admin user list
 
@@ -36,7 +36,7 @@ A polished, responsive web application that calculates a student's current weigh
 - Radix UI primitives
 - Recharts
 - Zod validation
-- MySQL or MariaDB (`mysql2`) for accounts and saved courses
+- Filebase (S3-compatible object storage, via `@aws-sdk/client-s3`) for accounts and saved courses
 - Nodemailer for password reset email
 - Vitest for testing
 
@@ -52,29 +52,15 @@ npm install --legacy-peer-deps
 
 ### Development
 
-The calculator works without a database: signed-out use saves to the browser. Accounts need MySQL or MariaDB.
+```bash
+npm run dev
+```
 
-1. Create a database and a user for it, then put the connection string in `.env.local` (git ignores it):
+Open [http://localhost:3000](http://localhost:3000). No setup is needed: without Filebase settings, the dev server keeps accounts in memory, so they're lost when it restarts. Password reset links are printed in the dev server's output instead of being emailed.
 
-   ```
-   DATABASE_URL=mysql://user:password@localhost:3306/class_score_calculator
-   ```
+To use a real bucket locally, put the Filebase settings and an `AUTH_SECRET` in `.env.local` (git ignores it). See [Environment Variables](#environment-variables).
 
-2. Create the tables. This is safe to run again:
-
-   ```bash
-   npm run db:migrate
-   ```
-
-3. Start the dev server:
-
-   ```bash
-   npm run dev
-   ```
-
-Open [http://localhost:3000](http://localhost:3000). In development, password reset links are printed in the dev server's output instead of being emailed.
-
-To make an account an admin, sign up on the site first, then run this. The person has to sign in again to see the Admin page.
+To make an account an admin, sign up on the site first, then run this with the same Filebase settings and `AUTH_SECRET` as the app. The person has to sign in again to see the Admin page.
 
 ```bash
 npm run make-admin -- you@example.com
@@ -87,7 +73,7 @@ npm test           # Run tests once
 npm run test:watch # Watch mode
 ```
 
-The MySQL tests in `src/lib/auth/mysql-repo.integration.test.ts` are skipped unless `TEST_DATABASE_URL` points at a throwaway database whose name ends in `_test`. They delete every row in its tables.
+Account tests run against an in-memory copy of the storage. `src/lib/storage/filebase.live.test.ts` checks a real bucket supports conditional writes and read-after-write, and is skipped unless `FILEBASE_TEST_BUCKET`, `FILEBASE_ACCESS_KEY` and `FILEBASE_SECRET_KEY` are set. Use a bucket you don't mind it writing to; it cleans up after itself.
 
 ### Production Build
 
@@ -169,7 +155,7 @@ grade = (total points earned / total points possible) × 100
 ## Data Storage
 
 - **Signed out:** courses are saved in the browser's localStorage, as before.
-- **Signed in:** courses are saved to the account in MySQL and load on any device. They're held in memory only, not in localStorage, because every site on a shared domain such as `csclub.uwaterloo.ca/~user` can read localStorage.
+- **Signed in:** courses are saved to the account in Filebase and load on any device. They're held in memory only, not in localStorage, because every site on a shared domain such as `csclub.uwaterloo.ca/~user` can read localStorage.
 - **Signing in on a browser with saved courses:** a prompt asks whether to move them into the account. Nothing is uploaded without asking. Moved courses are removed from the browser.
 - **Editing the same course on two devices:** the most recent save wins.
 - Export to JSON for backup, and import JSON to restore.
@@ -181,80 +167,107 @@ The data schema is versioned for future migrations. Current version: **2**. Vers
 ## Accounts and Security
 
 - **Passwords:** 10 to 128 characters, stored as salted scrypt hashes.
-- **Sessions:** a random token in an `httpOnly`, `SameSite=Lax` cookie, `Secure` in production. The database stores only a SHA-256 hash of the token. Sessions last 30 days.
+- **Sessions:** a random token in an `httpOnly`, `SameSite=Lax` cookie, `Secure` in production. Storage holds only a SHA-256 hash of the token, so the bucket never contains a usable token. Sessions last 30 days.
 - **Rate limits:** sign-in and password-reset requests are limited to 5 per 15 minutes for each email, and for each IP when `TRUST_PROXY=true`.
 - **Password reset:** links last 1 hour and work once. The forgot-password page shows the same message whether or not the email has an account.
 - **Changing your password** signs out your other devices. **Resetting it** signs out every device.
 - **Admins** can list accounts and delete them. Deleting an account removes its courses and sessions. Admins can't delete their own account, and admin rights can only be granted with `npm run make-admin`.
 - Forms are Server Actions, which reject requests from other sites. The course API checks the `Origin` header the same way.
+- **Logs:** sign-up, sign-in, sign-out and password reset events are logged as one JSON line each (`AUTH_LOGIN_SUCCESS`, `AUTH_LOGIN_FAILURE`, `AUTH_SIGNUP`, `AUTH_LOGOUT`, `PASSWORD_RESET_CREATED`, `PASSWORD_RESET_COMPLETED`), with a user id or a short email hash. Passwords, hashes, tokens and keys are never logged.
+
+### How accounts are stored
+
+Each record is a JSON object in the Filebase bucket:
+
+| Key | Contents |
+| --- | --- |
+| `users/{userId}.json` | The account, with its scrypt password hash |
+| `email-index/{hash}.json` | Which user owns an email. The key is an HMAC of the email using `AUTH_SECRET`, so the bucket listing doesn't reveal emails. |
+| `sessions/{tokenHash}.json` | A signed-in browser |
+| `password-resets/{tokenHash}.json` | A reset link |
+| `rate-limits/{hash}.json` | Sign-in and reset attempt counts |
+| `courses/{userId}/{courseId}.json` | A saved course |
+
+- **Unique emails** are enforced by creating the email index with `If-None-Match`, so two sign-ups with the same email can't both succeed. Reset links are used up with `If-Match`, so a link works once.
+- **Signing in** reads two objects (the email index, then the user) and never lists the bucket.
+- **Signing out other devices** and cancelling old reset links work by updating counters on the user record, so the app doesn't have to find each session.
+- **Cleanup:** expired sessions and reset links are refused when used, and a daily Vercel Cron job (`/api/cron/cleanup`) deletes them.
 
 ## Environment Variables
 
 | Variable | When | Purpose |
 | --- | --- | --- |
-| `DATABASE_URL` | Always, for accounts | `mysql://user:password@host:3306/database` |
-| `NEXT_BASE_PATH` | At build time | Path the app is served under, e.g. `/~tzha/class-score-calculator`. Empty for local dev. Changing it needs a rebuild. |
-| `APP_URL` | Production | Full public URL, used in reset emails, e.g. `https://csclub.uwaterloo.ca/~tzha/class-score-calculator` |
-| `MAIL_TRANSPORT` | Production | `sendmail` (use the machine's `sendmail`) or `smtp` |
-| `MAIL_FROM` | Production | Sender address for reset emails |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_SECURE` | With `MAIL_TRANSPORT=smtp` | SMTP server settings |
-| `SENDMAIL_PATH` | Optional | Defaults to `/usr/sbin/sendmail` |
-| `TRUST_PROXY` | Behind Apache | `true` to rate-limit by the client IP in `X-Forwarded-For` |
+| `FILEBASE_ACCESS_KEY`, `FILEBASE_SECRET_KEY` | Production | Filebase access keys (Filebase dashboard > Access Keys) |
+| `FILEBASE_BUCKET` | Production | Bucket name. Use a private (not IPFS) S3 bucket. |
+| `AUTH_SECRET` | Production | At least 32 random characters. Used to hash emails into lookup keys, so **it must never change** once accounts exist, or nobody can sign in. Generate one with `openssl rand -base64 48`. |
+| `APP_URL` | Production | Full public URL, used in reset emails, e.g. `https://your-app.vercel.app` |
+| `CRON_SECRET` | Production | Random string. Vercel sends it to the cleanup job, which refuses anything else. |
+| `MAIL_TRANSPORT` | Production | `smtp` on Vercel (`sendmail` only works on a machine that has it) |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_SECURE` | With `MAIL_TRANSPORT=smtp` | SMTP server, e.g. an email provider's SMTP relay. Port 587 uses STARTTLS; set `SMTP_SECURE=true` for 465. |
+| `MAIL_FROM` | Production | Sender address for reset emails, e.g. `Class Score Calculator <noreply@yourdomain>` |
+| `TRUST_PROXY` | On Vercel | `true` to rate-limit by the client IP in `X-Forwarded-For`, which Vercel sets |
+| `NEXT_BASE_PATH` | At build time | Only if the app is served under a sub-path. Leave empty on Vercel. |
+| `FILEBASE_ENDPOINT` | Optional | Defaults to `https://s3.filebase.com` |
 | `SERVER_ACTIONS_ALLOWED_ORIGINS` | Only if forms fail with an origin error | Extra hosts allowed to submit forms, comma-separated |
+| `LEGACY_DATABASE_URL` | Migration only | The old MySQL database, read by `npm run migrate:filebase` |
 
-## Hosting on CSC
+## Deploying to Vercel
 
-These steps follow the [CSC web hosting](https://wiki.csclub.uwaterloo.ca/Web_Hosting), [MySQL](https://wiki.csclub.uwaterloo.ca/MySQL) and [mail](https://wiki.csclub.uwaterloo.ca/Mail) wiki pages. Replace `tzha` with your username. The steps haven't been run on CSC yet. Ask syscom@csclub.uwaterloo.ca before relying on them, especially about keeping a Node process running.
+1. **Create a Filebase bucket** (S3, not IPFS) and an access key with access to it.
 
-**Run it on caffeine.** CSC's database only accepts connections from caffeine (`csclub.uwaterloo.ca`), the machine that runs Apache, so the app needs to run there too. CSC runs MariaDB rather than MySQL; this app works with both.
-
-1. **Get a database.** SSH to caffeine, run `ceo`, and choose "Create MySQL database". The login details are written to `~/ceo-mysql-info`. The wiki currently notes that the database service may return 503.
-
-2. **Put the source outside `www`,** for example in `~/class-score-calculator`. Apache serves everything in `~/www`, which would expose the source and `.env.local`.
-
-3. **Create `~/class-score-calculator/.env.local`,** then run `chmod 600 .env.local` so only you can read it:
-
-   ```
-   DATABASE_URL=mysql://tzha:PASSWORD@localhost:3306/DATABASE
-   NEXT_BASE_PATH=/~tzha/class-score-calculator
-   APP_URL=https://csclub.uwaterloo.ca/~tzha/class-score-calculator
-   MAIL_TRANSPORT=sendmail
-   MAIL_FROM=Class Score Calculator <tzha@csclub.uwaterloo.ca>
-   TRUST_PROXY=true
-   ```
-
-   Use the username, password and database name from `~/ceo-mysql-info`.
-
-4. **Install, create the tables and build** in `~/class-score-calculator`. Build on the server rather than copying `node_modules` from a Mac, which leaves out the Linux binaries.
+2. **Check the bucket** supports what the app relies on. With `FILEBASE_TEST_BUCKET` and the keys in `.env.local`, run the live test. It should report 4 passed, not skipped:
 
    ```bash
-   npm ci --legacy-peer-deps
-   npm run db:migrate
-   npm run build
+   npx vitest run src/lib/storage/filebase.live.test.ts
    ```
 
-5. **Start the server** on a high port. The wiki asks for a port that's blocked from off campus and says not to use 28000 to 28500. Check with syscom which port to use. This example runs it inside `tmux` so it keeps running after you log out:
+3. **Create the Vercel project.** Install the CLI with `npm i -g vercel`, then in the project folder run `vercel` and follow the prompts. Vercel detects Next.js; keep the default build settings.
+
+4. **Set the install command** to `npm ci --legacy-peer-deps` (Project Settings > Build and Deployment > Install Command), because of the `@types/node` conflict above.
+
+5. **Add the environment variables** from the table above under Project Settings > Environment Variables, for Production. Leave `NEXT_BASE_PATH` unset.
+
+6. **Deploy to production:**
 
    ```bash
-   tmux new -s calculator 'npx next start -H 127.0.0.1 -p 31337'
+   vercel --prod
    ```
 
-   `-H 127.0.0.1` keeps the port reachable only from caffeine itself, so all traffic goes through Apache.
+7. **Make yourself an admin:** sign up on the live site, then run `npm run make-admin -- you@example.com` locally with the same Filebase settings and `AUTH_SECRET` in `.env.local`.
 
-6. **Point Apache at it.** Create `~/www/class-score-calculator/.htaccess` containing only this. Nothing else goes in that folder.
+`vercel.json` schedules the cleanup job once a day. Vercel Cron runs on every plan; on the Hobby plan, the run time within the hour isn't exact.
 
-   ```apache
-   RewriteEngine On
-   RewriteRule "^(.*)$" "http://127.0.0.1:31337/~tzha/class-score-calculator/$1" [P,L]
+### After deploying, check
+
+- [ ] Sign up, and the header shows your email
+- [ ] Add a course, sign out, sign in, and the course is still there
+- [ ] Sign in from a second browser and see the same course
+- [ ] Change your password, and the second browser is signed out
+- [ ] "Forgot password" sends an email, and the link works once
+- [ ] The Admin page lists accounts after `make-admin`
+- [ ] Vercel's logs show `AUTH_SIGNUP` and `AUTH_LOGIN_SUCCESS` lines, with no emails or passwords
+- [ ] In Vercel > Settings > Cron Jobs, run the cleanup job once and confirm it returns `{"deleted": …}`
+
+## Moving Accounts from MySQL
+
+If you ran an earlier version that stored accounts in MySQL, this copies them into Filebase. MySQL is only read, never changed.
+
+1. Put `LEGACY_DATABASE_URL`, the Filebase settings, and the **same** `AUTH_SECRET` as Vercel in `.env.local`.
+2. See what would be copied, without writing anything:
+
+   ```bash
+   npm run migrate:filebase -- --dry-run
    ```
 
-   The path after the port has to match `NEXT_BASE_PATH`, because the app expects to receive requests at that path.
+3. Copy for real:
 
-7. **Make yourself an admin:** sign up on the site, then run `npm run make-admin -- you@example.com` in `~/class-score-calculator`.
+   ```bash
+   npm run migrate:filebase
+   ```
 
-**Updating:** pull or copy the new source, run `npm ci --legacy-peer-deps`, `npm run db:migrate` and `npm run build`, then restart the server in `tmux`.
+The report looks like `{ "sqlUsers": 150, "uploaded": 150, "skipped": 0, "failed": 0, "courses": { … } }`. Running it again skips accounts already copied, so it's safe to repeat. Password hashes copy unchanged, so everyone keeps their password, but they'll need to sign in once more. An account whose email is already used by a newer Filebase account is reported as failed and not overwritten.
 
-**Logs:** password reset emails that fail to send are logged in the server's output, while the page still shows its usual message.
+**Rolling back:** the last version that used MySQL is commit `87416e5`. Redeploy it somewhere it can reach the database. Accounts created after the switch exist only in Filebase.
 
 ## Assumptions and Limitations
 
@@ -304,8 +317,9 @@ src/
 ├── hooks/
 │   └── use-course.tsx     # Course state management
 ├── lib/
-│   ├── auth/              # Passwords, sessions, rate limits, MySQL storage
-│   ├── db.ts              # MySQL connection pool
+│   ├── auth/              # Passwords, sessions, rate limits, sign-in logic
+│   ├── storage/           # Filebase client and account storage
+│   ├── log.ts             # Structured auth logs
 │   ├── email.ts           # Password reset email
 │   ├── course-store.ts    # Browser vs account storage
 │   ├── calculations.ts    # Pure calculation functions
@@ -320,8 +334,8 @@ src/
 ├── constants/
 │   └── defaults.ts        # Default values, sample data
 └── proxy.ts               # Sends signed-out visitors from /account and /admin to sign-in
-db/schema.sql              # Tables
-scripts/                   # db:migrate and make-admin
+scripts/                   # make-admin and migrate:filebase
+vercel.json                # Daily cleanup job
 ```
 
 ## Accessibility

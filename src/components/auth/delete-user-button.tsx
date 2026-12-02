@@ -20,7 +20,7 @@ export function DeleteUserButton({
   email,
   courseCount,
 }: {
-  userId: number;
+  userId: string;
   email: string;
   courseCount: number;
 }) {

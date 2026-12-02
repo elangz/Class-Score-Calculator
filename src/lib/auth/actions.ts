@@ -133,8 +133,8 @@ export async function signOutOthersAction(): Promise<FormState> {
 
 export async function deleteUserAction(_prev: FormState, formData: FormData): Promise<FormState> {
   const admin = await requireAdmin();
-  const targetId = Number(field(formData, "userId"));
-  if (!Number.isInteger(targetId) || targetId <= 0) return { error: "Unknown account." };
+  const targetId = field(formData, "userId");
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(targetId)) return { error: "Unknown account." };
   const result = await deleteUserAsAdmin(getAuthDeps(), admin, targetId);
   if (!result.ok) return { error: result.error };
   redirect("/admin?deleted=1");

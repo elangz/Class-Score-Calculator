@@ -24,7 +24,7 @@ import { generateId } from "@/lib/utils";
 export type SyncStatus = "local" | "saving" | "saved" | "error";
 
 export interface Account {
-  id: number;
+  id: string;
   email: string;
   isAdmin: boolean;
 }

@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect, beforeEach } from "vitest";
-import { createMemoryRepo } from "./memory-repo";
+import { createFilebaseRepo } from "@/lib/storage/filebase-repo";
+import { createMemoryStore } from "@/lib/storage/memory-store";
 import { hashPassword, verifyPassword, validatePassword } from "./password";
 import { hashToken } from "./tokens";
 import {
@@ -26,7 +27,8 @@ const NEW_PASSWORD = "another long password";
 function setup() {
   let now = new Date("2026-11-15T12:00:00.000Z");
   const sent: { to: string; url: string }[] = [];
-  const repo = createMemoryRepo();
+  const store = createMemoryStore();
+  const repo = createFilebaseRepo(store, { emailHashSecret: "test-secret-0123456789" });
   const deps: AuthDeps = {
     repo,
     mailer: { sendPasswordReset: async (to, url) => void sent.push({ to, url }) },
@@ -36,7 +38,7 @@ function setup() {
     now = new Date(now.getTime() + ms);
   };
   const lastResetToken = () => new URL(sent[sent.length - 1].url).searchParams.get("token")!;
-  return { deps, repo, sent, advance, lastResetToken };
+  return { deps, repo, store, sent, advance, lastResetToken };
 }
 
 const resetUrl = (token: string) => `https://example.test/reset-password?token=${token}`;
@@ -85,8 +87,14 @@ describe("sign-up and login", () => {
 
   it("stores only the hash of the session token", async () => {
     const session = await signUpOk(t.deps);
-    expect(await t.repo.findSession(session.token)).toBeNull();
-    expect(await t.repo.findSession(hashToken(session.token))).not.toBeNull();
+    const keys = await t.store.list("");
+    expect(keys).toContain(`sessions/${hashToken(session.token)}.json`);
+    // The raw token appears in no key and no stored object.
+    expect(keys.some((k) => k.includes(session.token))).toBe(false);
+    for (const key of keys) {
+      expect((await t.store.get(key))!.body.includes(session.token)).toBe(false);
+    }
+    expect(await t.repo.findSession(hashToken(session.token), new Date())).not.toBeNull();
   });
 
   it("rejects bad input and duplicate emails", async () => {

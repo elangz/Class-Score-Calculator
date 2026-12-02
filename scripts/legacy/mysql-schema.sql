@@ -1,3 +1,6 @@
+-- Legacy MySQL schema, kept only as a record of what
+-- scripts/migrate-sql-users-to-filebase.ts reads. The app no longer uses it.
+
 -- Schema for accounts and saved courses.
 -- Safe to run more than once: every statement uses IF NOT EXISTS.
 -- All times are stored in UTC.

@@ -1,5 +1,5 @@
 /**
- * Server-side entry point for auth: wires the account logic to MySQL, email
+ * Server-side entry point for auth: wires the account logic to storage, email
  * and the session cookie. Import this only from Server Components, Server
  * Actions and Route Handlers.
  */
@@ -7,9 +7,9 @@ import "server-only";
 import { cache } from "react";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { getPool } from "@/lib/db";
+import { connection } from "next/server";
 import { mailer } from "@/lib/email";
-import { createMysqlRepo } from "./mysql-repo";
+import { createAppRepo } from "@/lib/storage";
 import { getUserForSession, type AuthDeps, type NewSession } from "./service";
 import type { SessionUser } from "./types";
 
@@ -24,7 +24,7 @@ export const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 
 let deps: AuthDeps | null = null;
 export function getAuthDeps(): AuthDeps {
-  deps ??= { repo: createMysqlRepo(getPool()), mailer };
+  deps ??= { repo: createAppRepo(), mailer };
   return deps;
 }
 
@@ -61,9 +61,20 @@ export async function getSessionToken(): Promise<string | undefined> {
 // DATA ACCESS LAYER
 // ============================================================================
 
-/** The signed-in user, or null. Looked up once per request. */
+/**
+ * The signed-in user, or null. Looked up once per request.
+ *
+ * Reads the cookie before touching storage. That marks the route as
+ * per-request, so Next.js never runs it while building, and visitors with no
+ * session cookie are answered without a storage lookup.
+ */
 export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
-  return getUserForSession(getAuthDeps(), await getSessionToken());
+  const token = await getSessionToken();
+  if (!token) return null;
+  // Checking the session needs the current time. connection() tells Next.js
+  // this part runs per request, so it isn't evaluated while prerendering.
+  await connection();
+  return getUserForSession(getAuthDeps(), token);
 });
 
 /** For pages and actions that need a signed-in user. */

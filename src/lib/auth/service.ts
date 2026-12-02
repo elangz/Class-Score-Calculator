@@ -11,6 +11,7 @@ import {
 } from "./password";
 import { generateToken, hashToken, isValidEmail, normalizeEmail } from "./tokens";
 import { DuplicateEmailError, type AuthRepo, type Mailer, type SessionUser } from "./types";
+import { logAuthEvent } from "@/lib/log";
 
 export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 export const RESET_TTL_MS = 60 * 60 * 1000; // 1 hour
@@ -88,7 +89,7 @@ export async function signUp(
   if (passwordError) return fail(passwordError);
 
   const now = clock(deps);
-  let userId: number;
+  let userId: string;
   try {
     userId = await deps.repo.createUser(email, await hashPassword(password), now);
   } catch (error) {
@@ -98,6 +99,7 @@ export async function signUp(
     throw error;
   }
   await deps.repo.setLastLogin(userId, now);
+  logAuthEvent("AUTH_SIGNUP", { userId });
   return ok(await startSession(deps, { id: userId, email, isAdmin: false }));
 }
 
@@ -109,7 +111,10 @@ export async function logIn(
 ): Promise<Result<NewSession>> {
   const email = normalizeEmail(rawEmail);
   const keys = limitKeys("login", email, ip);
-  if (await isLimited(deps, keys)) return fail(TOO_MANY);
+  if (await isLimited(deps, keys)) {
+    logAuthEvent("AUTH_LOGIN_FAILURE", { email, reason: "rate_limited" });
+    return fail(TOO_MANY);
+  }
 
   const user = isValidEmail(email) ? await deps.repo.findUserByEmail(email) : null;
   // Always run a hash check so unknown emails take as long as real ones.
@@ -117,17 +122,22 @@ export async function logIn(
 
   if (!user || !matches) {
     await recordAttempt(deps, keys);
+    logAuthEvent("AUTH_LOGIN_FAILURE", { email, reason: "bad_credentials" });
     return fail(BAD_LOGIN);
   }
 
   // A successful login resets the per-email counter, not the per-IP one.
   await deps.repo.clearRateLimit(keys[0]);
   await deps.repo.setLastLogin(user.id, clock(deps));
+  logAuthEvent("AUTH_LOGIN_SUCCESS", { userId: user.id });
   return ok(await startSession(deps, { id: user.id, email: user.email, isAdmin: user.isAdmin }));
 }
 
 export async function logOut(deps: AuthDeps, token: string): Promise<void> {
-  await deps.repo.deleteSession(hashToken(token));
+  const tokenHash = hashToken(token);
+  const session = await deps.repo.findSession(tokenHash, clock(deps));
+  await deps.repo.deleteSession(tokenHash);
+  logAuthEvent("AUTH_LOGOUT", { userId: session?.userId });
 }
 
 /** The signed-in user for a session cookie, or null if it's missing or expired. */
@@ -137,7 +147,7 @@ export async function getUserForSession(
 ): Promise<SessionUser | null> {
   if (!token) return null;
   const tokenHash = hashToken(token);
-  const session = await deps.repo.findSession(tokenHash);
+  const session = await deps.repo.findSession(tokenHash, clock(deps));
   if (!session) return null;
   if (session.expiresAt.getTime() <= clock(deps).getTime()) {
     await deps.repo.deleteSession(tokenHash);
@@ -155,7 +165,7 @@ export async function getUserForSession(
 /** Requires the current password. Signs out every other session. */
 export async function changePassword(
   deps: AuthDeps,
-  userId: number,
+  userId: string,
   currentToken: string,
   currentPassword: string,
   newPassword: string
@@ -179,7 +189,7 @@ export async function changePassword(
 
 export async function signOutOtherSessions(
   deps: AuthDeps,
-  userId: number,
+  userId: string,
   currentToken: string
 ): Promise<void> {
   await deps.repo.deleteUserSessions(userId, hashToken(currentToken));
@@ -214,6 +224,7 @@ export async function requestPasswordReset(
     new Date(now.getTime() + RESET_TTL_MS),
     now
   );
+  logAuthEvent("PASSWORD_RESET_CREATED", { userId: user.id });
   await deps.mailer.sendPasswordReset(user.email, buildResetUrl(token));
 }
 
@@ -235,6 +246,7 @@ export async function resetPassword(
   await deps.repo.updatePassword(userId, await hashPassword(newPassword));
   await deps.repo.deleteUserSessions(userId);
   await deps.repo.invalidatePasswordResets(userId, now);
+  logAuthEvent("PASSWORD_RESET_COMPLETED", { userId });
   return ok(undefined);
 }
 
@@ -245,7 +257,7 @@ export async function resetPassword(
 export async function deleteUserAsAdmin(
   deps: AuthDeps,
   admin: SessionUser,
-  targetUserId: number
+  targetUserId: string
 ): Promise<Result> {
   if (!admin.isAdmin) return fail("Only admins can delete accounts.");
   if (admin.id === targetUserId) return fail("You can't delete your own account here.");
