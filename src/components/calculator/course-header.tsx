@@ -75,25 +75,20 @@ export function CourseHeader({ theme, setTheme }: CourseHeaderProps) {
   return (
     <header className="border-b bg-card">
       <div className="container mx-auto px-4 py-4">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           {/* Logo and Title */}
           <div className="flex items-center gap-3">
             <div className="p-2 rounded-lg bg-primary text-primary-foreground">
               <Calculator className="h-6 w-6" />
             </div>
-            <div>
-              <h1 className="text-xl font-bold">Class Score Calculator</h1>
-              <p className="text-sm text-muted-foreground">
-                Track your grades and plan for success
-              </p>
-            </div>
+            <h1 className="text-xl font-bold">Class Score Calculator</h1>
           </div>
 
           {/* Actions */}
           <div className="flex flex-wrap items-center gap-2">
             {/* Import */}
-            <Button variant="outline" size="sm" onClick={handleImportClick}>
-              <Upload className="h-4 w-4 mr-1" />
+            <Button variant="outline" size="default" onClick={handleImportClick}>
+              <Upload className="h-5 w-5 mr-1" />
               <span className="hidden sm:inline">Import</span>
             </Button>
             <input
@@ -106,22 +101,22 @@ export function CourseHeader({ theme, setTheme }: CourseHeaderProps) {
             />
 
             {/* Export JSON */}
-            <Button variant="outline" size="sm" onClick={handleExportJSON}>
-              <FileJson className="h-4 w-4 mr-1" />
+            <Button variant="outline" size="default" onClick={handleExportJSON}>
+              <FileJson className="h-5 w-5 mr-1" />
               <span className="hidden sm:inline">Export JSON</span>
             </Button>
 
             {/* Export CSV */}
-            <Button variant="outline" size="sm" onClick={handleExportCSV}>
-              <FileSpreadsheet className="h-4 w-4 mr-1" />
+            <Button variant="outline" size="default" onClick={handleExportCSV}>
+              <FileSpreadsheet className="h-5 w-5 mr-1" />
               <span className="hidden sm:inline">Export CSV</span>
             </Button>
 
             {/* Reset */}
             <AlertDialog>
               <AlertDialogTrigger asChild>
-                <Button variant="outline" size="sm">
-                  <RotateCcw className="h-4 w-4 mr-1" />
+                <Button variant="outline" size="default">
+                  <RotateCcw className="h-5 w-5 mr-1" />
                   <span className="hidden sm:inline">Reset</span>
                 </Button>
               </AlertDialogTrigger>

@@ -43,7 +43,7 @@ function Calculator() {
       <CourseHeader theme={theme} setTheme={setTheme} />
 
       <main className="container mx-auto px-4 py-6">
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
           {/* Left Column - Settings and Categories */}
           <div className="lg:col-span-2 space-y-6">
             <CourseSelector />
@@ -51,7 +51,7 @@ function Calculator() {
           </div>
 
           {/* Right Column - Results and Charts */}
-          <div className="space-y-6">
+          <div className="lg:col-span-3 space-y-6">
             <ResultsSummary />
             <ScenarioPlanner />
             <ProgressDonut />

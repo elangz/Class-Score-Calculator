@@ -15,7 +15,7 @@ export function AccountControls() {
 
   if (!account) {
     return (
-      <Button asChild variant="outline" size="sm">
+      <Button asChild variant="outline" size="default">
         <Link href="/login">
           <LogIn className="h-4 w-4 mr-1" />
           Sign in
@@ -29,14 +29,14 @@ export function AccountControls() {
       <span className="text-sm text-muted-foreground max-w-[14rem] truncate" title={account.email}>
         {account.email}
       </span>
-      <Button asChild variant="outline" size="sm">
+      <Button asChild variant="outline" size="default">
         <Link href="/account">
           <User className="h-4 w-4 mr-1" />
           <span className="hidden sm:inline">Account</span>
         </Link>
       </Button>
       {account.isAdmin && (
-        <Button asChild variant="outline" size="sm">
+        <Button asChild variant="outline" size="default">
           <Link href="/admin">
             <Shield className="h-4 w-4 mr-1" />
             <span className="hidden sm:inline">Admin</span>
@@ -45,7 +45,7 @@ export function AccountControls() {
       )}
       <Button
         variant="outline"
-        size="sm"
+        size="default"
         disabled={signingOut}
         onClick={async () => {
           setSigningOut(true);

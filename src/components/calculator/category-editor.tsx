@@ -174,7 +174,7 @@ export function CategoryEditor() {
               />
             </div>
             {course.gradingMode === "categoryWeighted" && (
-              <div className="w-full sm:w-24 space-y-1">
+              <div className="w-16 space-y-1">
                 <Label htmlFor="new-category-weight" className="sr-only">
                   Weight (%)
                 </Label>
@@ -183,7 +183,7 @@ export function CategoryEditor() {
                   type="number"
                   min={0}
                   max={100}
-                  placeholder="Weight %"
+                  placeholder="%"
                   value={newCategoryWeight}
                   onChange={(e) => setNewCategoryWeight(e.target.value)}
                   onKeyDown={handleKeyDown}
@@ -281,52 +281,53 @@ function CategoryCard({ category }: { category: Category }) {
               </Button>
             </CollapsibleTrigger>
 
-            {/* Category Name */}
-            <div className="flex-1 min-w-0">
-              {editingName ? (
-                <Input
-                  value={nameValue}
-                  onChange={(e) => setNameValue(e.target.value)}
-                  onBlur={handleNameBlur}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") handleNameBlur();
-                    if (e.key === "Escape") {
-                      setNameValue(category.name);
-                      setEditingName(false);
-                    }
-                  }}
-                  autoFocus
-                  className="h-8 text-base font-semibold"
-                />
-              ) : (
-                <button
-                  onClick={() => setEditingName(true)}
-                  className="text-left font-semibold hover:underline focus:outline-none focus:underline truncate block w-full"
-                >
-                  {category.name}
-                </button>
+            {/* Category name and weight */}
+            <div className="flex flex-1 min-w-0 items-center gap-2">
+              <div className="flex-1 min-w-0">
+                {editingName ? (
+                  <Input
+                    value={nameValue}
+                    onChange={(e) => setNameValue(e.target.value)}
+                    onBlur={handleNameBlur}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") handleNameBlur();
+                      if (e.key === "Escape") {
+                        setNameValue(category.name);
+                        setEditingName(false);
+                      }
+                    }}
+                    autoFocus
+                    className="h-8 text-base font-semibold"
+                  />
+                ) : (
+                  <button
+                    onClick={() => setEditingName(true)}
+                    className="text-left font-semibold hover:underline focus:outline-none focus:underline truncate block w-full"
+                  >
+                    {category.name}
+                  </button>
+                )}
+              </div>
+
+              {course.gradingMode === "categoryWeighted" && (
+                <div className="flex items-center gap-1 shrink-0">
+                  <Input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={weightValue}
+                    onChange={(e) => setWeightValue(e.target.value)}
+                    onBlur={handleWeightBlur}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+                    }}
+                    className="w-14 h-8 px-2 text-right"
+                    aria-label={`${category.name} weight`}
+                  />
+                  <span className="text-sm text-muted-foreground">%</span>
+                </div>
               )}
             </div>
-
-            {/* Weight Input (category weighted mode) */}
-            {course.gradingMode === "categoryWeighted" && (
-              <div className="flex items-center gap-1 shrink-0">
-                <Input
-                  type="number"
-                  min={0}
-                  max={100}
-                  value={weightValue}
-                  onChange={(e) => setWeightValue(e.target.value)}
-                  onBlur={handleWeightBlur}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-                  }}
-                  className="w-16 h-8 text-right"
-                  aria-label={`${category.name} weight`}
-                />
-                <span className="text-sm text-muted-foreground">%</span>
-              </div>
-            )}
 
             {/* Stats Badges */}
             <div className="hidden sm:flex items-center gap-2 shrink-0">

@@ -17,7 +17,7 @@ import {
 import { cn } from "@/lib/utils";
 
 export function ResultsSummary() {
-  const { calculations, course } = useCourse();
+  const { calculations, course, overallAverage } = useCourse();
 
   const {
     currentGrade,
@@ -95,6 +95,25 @@ export function ResultsSummary() {
 
   return (
     <div className="space-y-4" role="region" aria-label="Grade Summary">
+      <Card>
+        <CardContent className="pt-4 pb-3">
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-sm font-medium text-muted-foreground">
+              Average across courses
+            </span>
+            <span
+              className="text-xl font-semibold tabular-nums"
+              aria-label={`Average across courses: ${overallAverage !== null ? `${overallAverage.toFixed(2)} percent` : "Not available"}`}
+            >
+              {overallAverage !== null ? `${overallAverage.toFixed(2)}%` : "—"}
+            </span>
+          </div>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Equal average of courses with grades
+          </p>
+        </CardContent>
+      </Card>
+
       {/* Main Grade Display */}
       <Card className={cn("border-2", statusConfig.borderColor)}>
         <CardHeader className="pb-2">

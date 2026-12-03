@@ -220,6 +220,7 @@ interface CourseContextValue {
   courseList: CourseIndex[];
   dispatch: React.Dispatch<CourseAction>;
   calculations: CalculationResult;
+  overallAverage: number | null;
   isHydrated: boolean;
   // Accounts
   /** The signed-in account, or null when signed out. */
@@ -419,6 +420,21 @@ export function CourseProvider({ children }: { children: React.ReactNode }) {
 
   // Calculate grades
   const calculations = React.useMemo(() => calculateCourseGrade(course), [course]);
+  const overallAverage = React.useMemo(() => {
+    const grades = courseList.flatMap((entry) => {
+      const savedCourse = entry.id === course.id ? course : storeRef.current.load(entry.id);
+      if (!savedCourse) return [];
+
+      const grade = entry.id === course.id
+        ? calculations.currentGrade
+        : calculateCourseGrade(savedCourse).currentGrade;
+      return grade === null ? [] : [grade];
+    });
+
+    return grades.length > 0
+      ? grades.reduce((total, grade) => total + grade, 0) / grades.length
+      : null;
+  }, [course, courseList, calculations]);
 
   // Course management functions
   const createCourse = React.useCallback(
@@ -511,6 +527,7 @@ export function CourseProvider({ children }: { children: React.ReactNode }) {
       courseList,
       dispatch,
       calculations,
+      overallAverage,
       isHydrated,
       account,
       storageKind,
@@ -551,6 +568,7 @@ export function CourseProvider({ children }: { children: React.ReactNode }) {
       course,
       courseList,
       calculations,
+      overallAverage,
       isHydrated,
       account,
       storageKind,
